@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ForceFeedback } from './forcefeedback.js';
+import { UrsaVibration, isUrsaDevice } from './ursa-vibration.js';
 import { HIDHIDE_DOWNLOAD_URL, HidHide, instancePath, planHiding } from './hidhide.js';
 import { JoystickManager } from './joystick.js';
 import { grantAccess } from './linux-access.js';
@@ -71,6 +72,7 @@ let working = getProfile(library, library.active).bindings; // unsaved edits to 
 // and { vibration: bool }, for playing the game's rumble on a force feedback stick.
 let deviceSettings = { selected: null, roles: {}, devices: {}, hide: false, hidden: [], hideInstalledAt: 0, vibration: false };
 const shaker = new ForceFeedback();
+const ursa = new UrsaVibration(); // URSA MINOR motors (proprietary HID frames, see ursa-vibration.js)
 let shakerTried = false; // it failed to start: not tried again until something changes
 const hider = new HidHide();
 // What the settings menu says about hiding:
@@ -116,7 +118,7 @@ function status() {
     // Windows only: elsewhere there is no HidHide, and no setting.
     hide: process.platform === 'win32' ? { on: deviceSettings.hide, state: hideState } : null,
     // Only with a stick that can vibrate plugged in: without one there is no setting.
-    vibration: vibrationDevice() ? { on: deviceSettings.vibration, ...shaker.status } : null,
+    vibration: vibrationDevice() ? { on: deviceSettings.vibration, ...(isUrsaDevice(vibrationDevice()) ? ursa.status : shaker.status) } : null,
   };
 }
 
@@ -260,7 +262,7 @@ function syncPad() {
 // setting on another force feedback stick, or to see it without one.
 function vibrationDevice() {
   if (shaker.status.state === 'unsupported') return null;
-  return joystick.devices.find((d) => canVibrate(d.vendorId, d.productId) || d.key === process.env.JOYMAP_VIBRATE) ?? null;
+  return joystick.devices.find((d) => canVibrate(d.vendorId, d.productId) || d.key === process.env.JOYMAP_VIBRATE || isUrsaDevice(d)) ?? null;
 }
 
 // Takes the stick for vibration while there is rumble to play (the setting is on and the
@@ -272,7 +274,20 @@ function syncVibration() {
   const on = deviceSettings.vibration && device !== null;
   pad.listenRumble(on);
   const wanted = on && emulating() && pad.status.state === 'connected' && windowAlive();
+  // URSA MINOR: its motors are not DirectInput force
+  // feedback, so they are driven by UrsaVibration instead of the shaker.
+  if (isUrsaDevice(device)) {
+    shakerTried = false;
+    if (shaker.status.state !== 'off') shaker.close();
+    if (!wanted) {
+      ursa.close();
+      return;
+    }
+    if (ursa.start()) ursa.set(pad.rumble?.large ?? 0, pad.rumble?.small ?? 0);
+    return;
+  }
   if (!wanted) {
+    ursa.close();
     shakerTried = false;
     if (shaker.status.state !== 'off') shaker.close();
     return;
@@ -291,7 +306,32 @@ function setVibration(on) {
   shakerTried = false;
   syncVibration();
   sendStatus();
-  return { ...shaker.status };
+  return { ...(isUrsaDevice(vibrationDevice()) ? ursa.status : shaker.status) };
+}
+
+// The settings menu's test button: plays each motor once
+// so the hardware can be checked without a game. Works even while the
+// vibration setting is off; syncVibration() afterwards restores whatever the
+// setting says (closing the URSA handles again if it is off).
+async function testVibration() {
+  const device = vibrationDevice();
+  if (isUrsaDevice(device)) {
+    if (!ursa.open && !ursa.start()) return { ...ursa.status };
+    await ursa.test();
+    const result = { ...ursa.status };
+    syncVibration();
+    sendStatus();
+    return result;
+  }
+  if (device) {
+    if (shaker.status.state === 'ready') {
+      shaker.set(200, 200);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      shaker.set(pad.rumble?.large ?? 0, pad.rumble?.small ?? 0);
+    }
+    return { ...shaker.status };
+  }
+  return { state: 'missing', detail: '' };
 }
 
 // ─── Hiding the joysticks from games ─────────────────────────────────────────
@@ -741,6 +781,7 @@ function registerIpc() {
   ipcMain.handle('joymap:set-hide', (_event, on) => setHide(on === true));
 
   ipcMain.handle('joymap:set-vibration', (_event, on) => setVibration(on === true));
+  ipcMain.handle('joymap:test-vibration', () => testVibration());
 }
 
 const webPreferences = () => ({
@@ -864,8 +905,9 @@ if (!app.requestSingleInstanceLock()) {
       syncHiding();
     });
     // What the game sets the controller's motors to, played on the stick.
-    pad.on('rumble', ({ large, small }) => shaker.set(large, small));
+    pad.on('rumble', ({ large, small }) => { shaker.set(large, small); ursa.set(large, small); });
     shaker.on('status', sendStatus);
+    ursa.on('status', sendStatus);
     // The virtual pad is an Xbox controller too; the joystick side must never read it.
     joystick.padSlot = () => pad.slot;
     pad.on('slot', () => joystick.scan());
