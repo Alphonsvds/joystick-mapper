@@ -1261,6 +1261,21 @@ async function toggleVibration() {
   showToast(how.state === 'error' ? `Vibration didn’t start${how.detail ? ` (${how.detail})` : ''}` : VIBRATION_TOASTS[how.state]);
 }
 
+// Plays each motor once (stick, then each throttle lever, then all together)
+// so the hardware can be checked from here, without starting a game.
+let testingVibration = false;
+async function testVibration() {
+  if (testingVibration) return;
+  testingVibration = true;
+  if (!settingsMenu.hidden) renderSettingsMenu();
+  const how = await api.testVibration().catch(() => ({ state: 'error', detail: '' }));
+  testingVibration = false;
+  showToast(how.state === 'ready'
+    ? 'Vibration test played: stick, left lever, right lever, all together'
+    : `Vibration test failed${how.detail ? ` (${how.detail})` : ''}`);
+  if (!settingsMenu.hidden) renderSettingsMenu();
+}
+
 async function recenter() {
   const ok = await api.recenter().catch(() => false);
   showToast(ok ? 'Stick centre calibrated' : "Couldn't read the stick — is it plugged in?");
@@ -1271,6 +1286,7 @@ const SETTING_ABOUT = {
   emulation: 'Games see your joystick as an Xbox controller.',
   hide: 'Enable this if your game already recognizes your joystick and won’t read your mappings from the app.',
   vibration: 'Shakes the stick when the game rumbles the controller.',
+  vibtest: 'Plays each motor in turn, so you can check the hardware without a game.',
   text: 'Makes the labels and menus bigger.',
   recenter: 'Let go of the stick and click this if the plane drifts.',
 };
@@ -1317,6 +1333,11 @@ function renderSettingsMenu() {
   if (status.vibration) {
     const vibration = settingSwitch('vibration', 'Vibration (beta)', status.vibration.on, VIBRATION_PROBLEM[status.vibration.state], toggleVibration);
     vibration.title = status.vibration.detail || 'Plays the game’s controller rumble on the stick’s force feedback motors.';
+    const testActions = htmlEl('div', 'profile-actions setting-action', settingsMenu);
+    const test = button('ghost', testingVibration ? 'Testing…' : 'Test vibration', testActions, testVibration);
+    test.dataset.setting = 'vibtest';
+    test.disabled = testingVibration || status.vibration.state === 'unsupported';
+    htmlEl('span', 'setting-about', testActions).textContent = SETTING_ABOUT.vibtest;
   }
 
   settingSwitch('text', 'Larger text', largeText, '', () => {

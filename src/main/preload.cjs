@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('joymap', {
   installUpdate: () => ipcRenderer.invoke('joymap:install-update'),
   setHide: (on) => ipcRenderer.invoke('joymap:set-hide', on),
   setVibration: (on) => ipcRenderer.invoke('joymap:set-vibration', on),
+  testVibration: () => ipcRenderer.invoke('joymap:test-vibration'),
   onFrame: subscribe('joymap:frame'),
   onStatus: subscribe('joymap:status'),
 });
