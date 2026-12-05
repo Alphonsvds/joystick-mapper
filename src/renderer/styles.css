@@ -55,6 +55,30 @@ body {
   display: none !important;
 }
 
+.vibration-state { color: var(--accent); font-size: 0.82em; text-transform: uppercase; }
+.vibration-state.state-off, .vibration-state.state-missing { color: var(--ink-dim); }
+.vibration-intensity { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 0.8em; }
+.vibration-slider { flex: 1; accent-color: var(--accent); }
+.vibration-intensity output { min-width: 34px; text-align: right; color: var(--ink-dim); }
+.vibration-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+.vibration-callout-body {
+  display: none;
+  position: absolute;
+  top: 30px;
+  width: 400px;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+/* Folded labels open toward the photo, just like the other folded panels. */
+.side-left .vibration-callout-body { right: -128px; }
+.side-right .vibration-callout-body { left: -128px; }
+.vibration-callout.is-open { z-index: 6; }
+.vibration-callout.is-open .vibration-callout-body { display: flex; }
+.stage.has-open .callout:not(.is-open) { opacity: 0.32; }
+.stage.has-open .stick, .stage.has-open .overlay, .stage.has-open .generic { opacity: 0.32; }
+
 button {
   font: inherit;
   color: inherit;
@@ -304,6 +328,24 @@ body.is-intro * {
 .callout > * {
   animation: rise 0.8s var(--ease-out) both;
   animation-delay: calc(1000ms + var(--i) * 45ms);
+}
+
+/* The hidden/open vibration body must not inherit the delayed callout entrance;
+   the label itself keeps the same entrance timing as every other callout. */
+.callout.vibration-callout .vibration-callout-body {
+  animation: none !important;
+  animation-delay: 0s !important;
+}
+
+.vibration-callout-body::before {
+  content: '';
+  position: absolute;
+  inset: -12px -14px -14px;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.94);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.9);
 }
 
 .callout.side-left {

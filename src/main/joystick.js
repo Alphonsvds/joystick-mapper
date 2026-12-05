@@ -154,6 +154,12 @@ export class JoystickManager extends EventEmitter {
     return [...this.open.values()].map((d) => d.info.path).filter((path) => !isXboxPad({ path }));
   }
 
+  // The already-open HID handle is also the handle used for vendor output reports, such as
+  // the WinWing vibration command. Sharing it avoids a second process opening the device.
+  outputHandle(vendorId, productId) {
+    return [...this.open.values()].find((d) => d.info.vendorId === vendorId && d.info.productId === productId)?.hid ?? null;
+  }
+
   settingsFor(id) {
     return this.settings[id] ?? {};
   }

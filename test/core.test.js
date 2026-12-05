@@ -1823,7 +1823,9 @@ test('a press too short to see is held, and an ordinary one is left alone', () =
 const range =(first, last) => Array.from({ length: last - first + 1 }, (_, i) => first + i);
 
 // The control IDs a set of labels points at.
-const shownBy = (callouts) => callouts.flatMap((c) => (c.group ? c.group.map((item) => item.id) : [c.id]));
+const shownBy = (callouts) => callouts
+  .filter((c) => !c.vibration)
+  .flatMap((c) => (c.group ? c.group.map((item) => item.id) : [c.id]));
 
 test('every photo layout points only at controls its stick has, each one once', () => {
   const sticks = {
@@ -1950,7 +1952,8 @@ test('every photo layout points only at controls its stick has, each one once', 
   // are every axis and every button on the diagram for this base and these handles.
   const orionThrottle = shownBy(LAYOUTS.orion2throttle.callouts);
   assert.equal(LAYOUTS.orion2throttle.folded, true);
-  assert.equal(LAYOUTS.orion2throttle.callouts.length, 37);
+  // The vibration callout is an extra device action, not a mapped control.
+  assert.equal(LAYOUTS.orion2throttle.callouts.length, 38);
   for (const id of ['x', 'y', 'z', 'rx', 'ry', 'rz', 'slider', 'dial']) assert.ok(orionThrottle.includes(id), id);
   const numbers = (ids) => ids.filter((id) => /^btn/.test(id)).map((id) => Number(id.slice(3))).sort((x, y) => x - y);
   const onDiagram = [...range(1, 44), ...range(50, 62), ...range(65, 113)];
@@ -2070,7 +2073,7 @@ test('every photo layout points only at controls its stick has, each one once', 
   // wheels' axes are left to the list: which wheel is which isn't known.
   const ursaThrottle = shownBy(LAYOUTS.ursaminorcombatthrottle.callouts);
   assert.equal(LAYOUTS.ursaminorcombatthrottle.folded, true);
-  assert.equal(LAYOUTS.ursaminorcombatthrottle.callouts.length, 25);
+  assert.equal(LAYOUTS.ursaminorcombatthrottle.callouts.length, 26);
   assert.deepEqual(numbers(ursaThrottle), [...range(1, 25), ...range(27, 81)]);
   assert.deepEqual(ursaThrottle.filter((id) => !/^btn/.test(id)).sort(), ['dial', 'rx', 'ry', 'rz', 'slider', 'z']);
   assert.equal(new Set(ursaThrottle).size, ursaThrottle.length);

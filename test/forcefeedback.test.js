@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MOTORS, axesFormat, guidBuffer, magnitudeFor, productCode, sineEffect, ForceFeedback } from '../src/main/forcefeedback.js';
 import { canVibrate } from '../src/shared/devices.js';
+import { winwingReport, winwingDeviceReport } from '../src/main/winwingvibration.js';
 
 // Stands in for koffi.address: each buffer gets a made-up address, to be looked up again.
 function addresses() {
@@ -17,12 +18,24 @@ function addresses() {
   return { address, at };
 }
 
-test('only the SideWinder Force Feedback 2 gets the vibration setting', () => {
+test('only verified force-feedback sticks get the vibration setting', () => {
   assert.equal(canVibrate(0x045e, 0x001b), true);
+  assert.equal(canVibrate(0x4098, 0xbea8), true); // WINWING/WINCTRL Orion 2 joystick base
+  assert.equal(canVibrate(0x4098, 0xbd64), true); // Orion 2 throttle base
+  assert.equal(canVibrate(0x4098, 0xbc2a), true); // URSA MINOR Combat stick
+  assert.equal(canVibrate(0x4098, 0xb970), true); // URSA MINOR Combat throttle
   assert.equal(canVibrate(0x046d, 0xc215), false); // Extreme 3D Pro: no motors
   assert.equal(canVibrate(0x046d, 0xc286), false); // Force 3D Pro: has them, but nobody has asked
   assert.equal(canVibrate(0x045e, 0x028e), false);
   assert.equal(canVibrate(0x1234, 0x5678), false);
+});
+
+test('WinWing vibration reports contain the expected motor channel and intensity', () => {
+  assert.deepEqual(winwingReport(0x01, 210), [2, 1, 0xbf, 0, 0, 3, 0x49, 0, 210, 0, 0, 0, 0, 0]);
+  assert.deepEqual(winwingReport(0x03, 150), [2, 3, 0xbf, 0, 0, 3, 0x49, 0, 150, 0, 0, 0, 0, 0]);
+  assert.deepEqual(winwingDeviceReport([0x07, 0xbe], 210), [2, 7, 0xbe, 0, 0, 3, 0x49, 0, 210, 0, 0, 0, 0, 0]);
+  assert.deepEqual(winwingDeviceReport([0x0a, 0xbf], 210), [2, 10, 0xbf, 0, 0, 3, 0x49, 0, 210, 0, 0, 0, 0, 0]);
+  assert.deepEqual(winwingDeviceReport([0x02, 0xbf], 150), [2, 2, 0xbf, 0, 0, 3, 0x49, 0, 150, 0, 0, 0, 0, 0]);
 });
 
 test('a motor at full speed gets its share of the stick’s force, and none at rest', () => {
