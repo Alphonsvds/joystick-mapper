@@ -2075,7 +2075,8 @@ const URSA_MINOR_COMBAT_STICK = {
       },
       { id: 'slider', at: [156, 1195] },
     ]),
-    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'right', y: 846, at: [250, 1320] },
+    // Keep the motor control below the throttle/slider, clear of the right Base Buttons.
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'left', y: 846, at: [250, 1320] },
     ...stack('right', 88, [
       { id: 'hat1', tag: 'POV', at: [554, 98], columns: 2, group: [...hatSwitch('hat1'), { id: 'btn21', dir: 'push' }] },
       { id: 'btn22', at: [654, 133] },
