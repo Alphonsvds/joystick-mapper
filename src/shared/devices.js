@@ -1410,8 +1410,10 @@ const VELOCITYONE_RUDDER = {
 // The Rudder is one: the app didn't detect it, so its owner had no device info to copy.
 export const NAMED_SKINS = Object.freeze([{ vendorId: 0x10f5, name: /velocityone rudder/i, skin: VELOCITYONE_RUDDER }]);
 
-export const deviceKey = (vendorId, productId) =>
-  `${vendorId.toString(16).padStart(4, '0')}:${productId.toString(16).padStart(4, '0')}`;
+export const deviceKey = (vendorId, productId) => {
+  if (!Number.isFinite(vendorId) || !Number.isFinite(productId)) return '';
+  return `${vendorId.toString(16).padStart(4, '0')}:${productId.toString(16).padStart(4, '0')}`;
+};
 
 const skinFor = (vendorId, productId, name) =>
   SKINS[deviceKey(vendorId, productId)] ?? NAMED_SKINS.find((n) => n.vendorId === vendorId && n.name.test(name ?? ''))?.skin ?? null;
