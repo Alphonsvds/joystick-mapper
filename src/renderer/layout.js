@@ -2076,7 +2076,7 @@ const URSA_MINOR_COMBAT_STICK = {
       { id: 'slider', at: [156, 1195] },
     ]),
     // Keep the motor control below the throttle/slider, clear of the right Base Buttons.
-    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'left', y: 846, at: [250, 1320] },
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'left', y: 860, at: [250, 1320] },
     ...stack('right', 88, [
       { id: 'hat1', tag: 'POV', at: [554, 98], columns: 2, group: [...hatSwitch('hat1'), { id: 'btn21', dir: 'push' }] },
       { id: 'btn22', at: [654, 133] },
@@ -2314,7 +2314,8 @@ const URSA_MINOR_COMBAT_THROTTLE = {
       { id: 'sw7', name: 'SW7–SW9', tag: 'ROCKER', at: [725, 830], columns: 2, group: labelled(['btn69', 'SW7'], ['btn70', 'SW8'], ['btn71', 'SW9']) },
       { id: 'sw10', name: 'SW10–SW12', tag: 'ROCKER', at: [662, 867], columns: 2, group: labelled(['btn72', 'SW10'], ['btn73', 'SW11'], ['btn74', 'SW12']) },
     ]),
-    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'right', y: 880, at: [600, 1100] },
+    // Continue the right-hand label stack directly below SW10–SW12.
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'right', y: 720, at: [600, 1100] },
   ],
   // Along each lever's slot; forward is up, towards the handles.
   guides: {

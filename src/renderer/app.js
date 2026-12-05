@@ -227,7 +227,7 @@ let summaryEl = {}; // callout id -> the icons beside its heading
 // Keeps an open label's dropdowns on the stage: above the heading when there is no room
 // below it, and nudged in from the side they would run off.
 function placeBody(id) {
-  const body = calloutEl[id]?.querySelector('.callout-body');
+  const body = calloutEl[id]?.querySelector('.callout-body, .vibration-callout-body');
   if (!body) return;
   body.classList.remove('is-above');
   body.style.translate = '';

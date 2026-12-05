@@ -1967,7 +1967,8 @@ body.is-intro * {
 }
 
 /* An open label's dropdowns go above its heading when there is no room below. */
-.stage .callout.is-folded .callout-body.is-above {
+.stage .callout.is-folded .callout-body.is-above,
+.stage .callout.is-folded .vibration-callout-body.is-above {
   top: auto;
   bottom: 30px;
 }
