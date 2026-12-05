@@ -30,7 +30,9 @@ contextBridge.exposeInMainWorld('joymap', {
   installDriver: () => ipcRenderer.invoke('joymap:install-driver'),
   installUpdate: () => ipcRenderer.invoke('joymap:install-update'),
   setHide: (on) => ipcRenderer.invoke('joymap:set-hide', on),
-  setVibration: (on) => ipcRenderer.invoke('joymap:set-vibration', on),
+  setDeviceVibration: (id, on) => ipcRenderer.invoke('joymap:set-device-vibration', id, on),
+  setDeviceVibrationIntensity: (id, value) => ipcRenderer.invoke('joymap:set-device-vibration-intensity', id, value),
+  testVibration: (id) => ipcRenderer.invoke('joymap:test-vibration', id),
   onFrame: subscribe('joymap:frame'),
   onStatus: subscribe('joymap:status'),
 });

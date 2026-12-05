@@ -227,7 +227,7 @@ let summaryEl = {}; // callout id -> the icons beside its heading
 // Keeps an open label's dropdowns on the stage: above the heading when there is no room
 // below it, and nudged in from the side they would run off.
 function placeBody(id) {
-  const body = calloutEl[id]?.querySelector('.callout-body');
+  const body = calloutEl[id]?.querySelector('.callout-body, .vibration-callout-body');
   if (!body) return;
   body.classList.remove('is-above');
   body.style.translate = '';
@@ -259,7 +259,7 @@ function setOpenCallout(id) {
 
 const toggleCallout = (id) => setOpenCallout(openCallout === id ? null : id);
 
-const calloutControls = (c) => (c.group ? c.group.map((item) => item.id) : [c.id]);
+const calloutControls = (c) => (c.vibration ? [] : c.group ? c.group.map((item) => item.id) : [c.id]);
 
 // The outputs a folded label's controls are mapped to, as icons beside its heading.
 function renderSummary(c) {
@@ -391,7 +391,7 @@ function buildLeaders() {
 
     ring.addEventListener('pointerenter', () => setFocus(c.id));
     ring.addEventListener('pointerleave', () => setFocus(null));
-    ring.addEventListener('click', () => (isFolded() ? toggleCallout(c.id) : openPicker(c.group ? c.group[0].id : c.id)));
+    ring.addEventListener('click', () => (c.vibration || isFolded() ? toggleCallout(c.id) : openPicker(c.group ? c.group[0].id : c.id)));
     leaderEl[c.id] = g;
   });
 }
@@ -462,6 +462,25 @@ function buildCallouts() {
     if (c.tag) htmlEl('span', 'callout-tag', head).textContent = c.tag;
     // A folded label's dropdowns sit in a panel that opens under its heading.
     const body = folded ? htmlEl('div', 'callout-body', node) : node;
+    if (c.vibration) {
+      node.classList.add('vibration-callout');
+      head.setAttribute('role', 'button');
+      head.tabIndex = 0;
+      head.setAttribute('aria-expanded', 'false');
+      head.addEventListener('click', () => toggleCallout(c.id));
+      head.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        toggleCallout(c.id);
+      });
+      node.addEventListener('pointerenter', () => setFocus(c.id));
+      node.addEventListener('pointerleave', () => setFocus(null));
+      const controls = htmlEl('div', 'vibration-callout-body', node);
+      const device = status.joystick.devices.find((entry) => entry.id === model?.id);
+      if (device?.vibration) renderVibrationControls(controls, device);
+      calloutEl[c.id] = node;
+      return;
+    }
     if (folded) {
       head.setAttribute('role', 'button');
       head.tabIndex = 0;
@@ -603,6 +622,7 @@ function applySnapshot(snap) {
   profiles = snap.profiles;
   activeId = snap.activeId;
   renderStatus(snap.status);
+  renderVibrationCallout(snap.status);
   renderAllChips();
 }
 
@@ -1236,6 +1256,11 @@ const VIBRATION_TOASTS = {
   off: 'Vibration plays while Xbox emulation is on',
   missing: 'Windows lists no force feedback for this stick',
 };
+const VIBRATION_TEST_TOASTS = {
+  ready: 'Vibration test sent to the stick',
+  missing: 'No vibration-capable stick was found',
+  error: 'Vibration test could not start',
+};
 
 // The virtual controller's state as the switch shows it: off whenever it isn't emulating.
 const padState = () => (status.emulation || status.pad.state === 'unsupported' ? status.pad.state : 'off');
@@ -1255,10 +1280,55 @@ async function toggleHide() {
 }
 
 async function toggleVibration() {
-  const on = !status.vibration.on;
-  const how = await api.setVibration(on).catch(() => ({ state: 'error', detail: '' }));
-  if (!on) return;
-  showToast(how.state === 'error' ? `Vibration didn’t start${how.detail ? ` (${how.detail})` : ''}` : VIBRATION_TOASTS[how.state]);
+  const device = status.joystick.devices.find((entry) => entry.id === model?.id);
+  if (!device?.vibration) return;
+  const how = await api.setDeviceVibration(device.id, !device.vibration.on).catch(() => ({ state: 'error', detail: '' }));
+  showToast(how.state === 'error' ? `Vibration didn’t start${how.detail ? ` (${how.detail})` : ''}` : (how.on ? VIBRATION_TOASTS.ready : VIBRATION_TOASTS.off));
+}
+
+async function testVibration() {
+  if (!model) return;
+  const how = await api.testVibration(model.id).catch(() => ({ state: 'error', detail: '' }));
+  showToast(VIBRATION_TEST_TOASTS[how.state] ?? `Vibration test failed${how.detail ? ` (${how.detail})` : ''}`);
+}
+
+function renderVibrationControls(parent, device) {
+  // The first status snapshot can arrive before the backend has reported its state.
+  // Render the controls immediately and replace this fallback on the next snapshot.
+  const vibration = device.vibration ?? { on: false, intensity: 100, state: 'off' };
+  const state = htmlEl('div', `vibration-state state-${vibration.state}`, parent);
+  state.textContent = vibration.on ? (vibration.state === 'ready' ? 'On' : vibration.state) : 'Off';
+  // Reuse the same control structure and styling as DEADZONE/RESPONSE.
+  const intensity = htmlEl('label', 'pop-option', parent);
+  htmlEl('span', 'pop-option-name', intensity).textContent = 'Intensity';
+  const slider = htmlEl('input', 'slider', intensity);
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '100';
+  slider.step = '1';
+  slider.value = String(vibration.intensity ?? 100);
+  const value = htmlEl('output', 'pop-option-value', intensity);
+  const showIntensity = () => (value.textContent = `${slider.value}%`);
+  showIntensity();
+  let intensityTimer = null;
+  slider.addEventListener('input', () => {
+    showIntensity();
+    clearTimeout(intensityTimer);
+    intensityTimer = setTimeout(() => api.setDeviceVibrationIntensity(device.id, Number(slider.value)), 120);
+  });
+  const actions = htmlEl('div', 'vibration-actions', parent);
+  button('ghost', vibration.on ? 'Turn off' : 'Turn on', actions, toggleVibration);
+  const test = button('ghost', 'Test vibration', actions, testVibration);
+  test.disabled = ['missing', 'error'].includes(vibration.state);
+}
+
+function renderVibrationCallout(next) {
+  const node = calloutEl.vibration;
+  const device = next.joystick.devices.find((entry) => entry.id === model?.id);
+  if (!node || !device) return;
+  const body = node.querySelector('.vibration-callout-body');
+  body.replaceChildren();
+  renderVibrationControls(body, device);
 }
 
 async function recenter() {
@@ -1312,11 +1382,6 @@ function renderSettingsMenu() {
     const hide = settingSwitch('hide', 'Hide joysticks from games', status.hide.on, HIDE_PROBLEM[status.hide.state], toggleHide);
     hide.title = 'Games see only the virtual controller. Start the game after switching it on.';
     hide.disabled = status.hide.state === 'installing';
-  }
-
-  if (status.vibration) {
-    const vibration = settingSwitch('vibration', 'Vibration (beta)', status.vibration.on, VIBRATION_PROBLEM[status.vibration.state], toggleVibration);
-    vibration.title = status.vibration.detail || 'Plays the game’s controller rumble on the stick’s force feedback motors.';
   }
 
   settingSwitch('text', 'Larger text', largeText, '', () => {
@@ -1420,6 +1485,7 @@ function renderStatus(next) {
     layoutKey = signature;
     buildStage();
   }
+  renderVibrationCallout(next);
 
   const stick = $('#device-picker');
   const connected = next.joystick.state === 'connected' && model;
@@ -1460,9 +1526,10 @@ function renderStatus(next) {
 
   const save = $('#save');
   save.hidden = locked;
-  save.disabled = !next.dirty;
-  save.classList.toggle('is-dirty', next.dirty);
-  save.textContent = next.dirty ? 'Save' : 'Saved';
+  const anythingDirty = next.dirty || next.deviceDirty;
+  save.disabled = !anythingDirty;
+  save.classList.toggle('is-dirty', anythingDirty);
+  save.textContent = anythingDirty ? 'Save' : 'Saved';
 }
 
 // The update button: installs from here where it can, otherwise opens the release page (↗).
@@ -1478,7 +1545,7 @@ function renderUpdate(update) {
 }
 
 async function save() {
-  if (!status?.dirty) return;
+  if (!status?.dirty && !status?.deviceDirty) return;
   if (await runProfileAction(() => api.save())) showToast('Mapping saved');
 }
 

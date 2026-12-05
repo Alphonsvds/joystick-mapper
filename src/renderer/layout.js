@@ -938,6 +938,7 @@ const ORION2_F16EX = {
         columns: 2,
         group: [{ id: 'slider', wide: true }, ...labelled(['btn7', 'Rest'], ['btn8', 'Full'])],
       },
+        { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, at: [188, 610] },
     ]),
     ...stack('right', 92, [
       {
@@ -1107,6 +1108,7 @@ const ORION2_THROTTLE = lower(24, {
       { id: 'crs', name: 'CRS Knob', at: [341, 659], columns: 2, group: knob(100) },
       { id: 'btn96', at: [521, 654] },
       { id: 'lights', name: 'Lights Knob', at: [431, 692], columns: 2, group: knob(103) },
+      { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, at: [431, 760] },
     ]),
     ...fold('right', 150, [
       {
@@ -2073,6 +2075,8 @@ const URSA_MINOR_COMBAT_STICK = {
       },
       { id: 'slider', at: [156, 1195] },
     ]),
+    // Keep the motor control below the throttle/slider, clear of the right Base Buttons.
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'left', y: 860, at: [250, 1320] },
     ...stack('right', 88, [
       { id: 'hat1', tag: 'POV', at: [554, 98], columns: 2, group: [...hatSwitch('hat1'), { id: 'btn21', dir: 'push' }] },
       { id: 'btn22', at: [654, 133] },
@@ -2310,6 +2314,8 @@ const URSA_MINOR_COMBAT_THROTTLE = {
       { id: 'sw7', name: 'SW7–SW9', tag: 'ROCKER', at: [725, 830], columns: 2, group: labelled(['btn69', 'SW7'], ['btn70', 'SW8'], ['btn71', 'SW9']) },
       { id: 'sw10', name: 'SW10–SW12', tag: 'ROCKER', at: [662, 867], columns: 2, group: labelled(['btn72', 'SW10'], ['btn73', 'SW11'], ['btn74', 'SW12']) },
     ]),
+    // Continue the right-hand label stack directly below SW10–SW12.
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'right', y: 720, at: [600, 1100] },
   ],
   // Along each lever's slot; forward is up, towards the handles.
   guides: {
@@ -3073,6 +3079,7 @@ const SIDEWINDER_FF2 = {
         group: [{ id: 'x', label: 'Roll', wide: true }, { id: 'y', label: 'Pitch', wide: true }, { id: 'rz', label: 'Yaw', wide: true }],
       },
     ]),
+    { id: 'vibration', name: 'Vibration', tag: 'MOTOR', vibration: true, side: 'left', y: 560, at: [135, 590] },
   ],
   guides: {
     x: across(506, 666, 92),

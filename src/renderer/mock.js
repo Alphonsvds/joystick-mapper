@@ -820,6 +820,7 @@ export function createMockApi() {
   let hide = { on: false, state: 'off', installed: query.get('hide') !== 'missing' };
   // Vibration: a setting only a stick with force feedback gets (the SideWinder).
   let vibration = false;
+  const vibrationSettings = {};
   const vibrates = () => plugged.some((d) => canVibrate(d.vendorId, d.productId));
   // Windows blocking the reader (GitHub issue #38): the devices are listed, none can be read.
   const blocked = query.get('blocked') === '1';
@@ -840,6 +841,7 @@ export function createMockApi() {
     );
   };
   const deviceSettings = {};
+  let deviceSettingsDirty = false;
   const held = new Set();
   // Each device's stick position and throttle, so the ones off screen stay where they were left.
   const sims = new Map(plugged.map((d) => [d.id, { axes: { x: 0, y: 0, rz: 0 }, throttle: -1 }]));
@@ -865,21 +867,35 @@ export function createMockApi() {
         state: blocked ? 'blocked' : device ? 'connected' : 'searching',
         message: blocked ? BLOCKED_MESSAGE : '',
         device: device ? { ...device.model, role: assigned[device.id] } : null,
-        devices: plugged.map(({ id, model }) => ({
-          id,
-          key: model.key,
-          name: model.name,
-          role: assigned[id] ?? null,
-          skin: blocked ? null : model.skin,
-          support: blocked ? null : model.support,
-          problem: blocked ? BLOCKED_MESSAGE : '',
-        })),
+        devices: plugged.map((simulated) => {
+          const { id, model } = simulated;
+          const entry = {
+            id,
+            key: model.key,
+            name: model.name,
+            role: assigned[id] ?? null,
+            skin: blocked ? null : model.skin,
+            support: blocked ? null : model.support,
+            problem: blocked ? BLOCKED_MESSAGE : '',
+          };
+          if (canVibrate(simulated.vendorId, simulated.productId)) {
+            const settings = vibrationSettings[id] ?? {};
+            entry.vibration = {
+              on: settings.vibration ?? vibration,
+              intensity: settings.vibrationIntensity ?? 100,
+              state: (settings.vibration ?? vibration) && emulating() ? 'ready' : 'off',
+              detail: '',
+            };
+          }
+          return entry;
+        }),
         settings: deviceSettings[device?.id] ?? {},
       },
       pad: { state: emulating() ? 'connected' : 'off', message: '' },
       profile: { id: p.id, name: p.name, locked: p.locked },
       emulation: emulating(),
       dirty: dirty(),
+      deviceDirty: deviceSettingsDirty,
       update,
       hide: { on: hide.on, state: !hide.on || hide.state !== 'ready' ? hide.state : emulating() ? 'hidden' : 'ready' },
       vibration: vibrates() ? { on: vibration, state: vibration && emulating() ? 'ready' : 'off', detail: '' } : null,
@@ -971,6 +987,7 @@ export function createMockApi() {
       library = setBindings(library, library.active, working);
       working = active().bindings;
       persist();
+      deviceSettingsDirty = false;
       emitStatus();
       return snapshot();
     },
@@ -1092,10 +1109,22 @@ export function createMockApi() {
       emitStatus();
       return status().hide.state;
     },
-    async setVibration(on) {
-      vibration = on === true;
+    async setDeviceVibration(id, on) {
+      vibrationSettings[id] = { ...vibrationSettings[id], vibration: on === true };
+      deviceSettingsDirty = true;
       emitStatus();
-      return status().vibration;
+      return status().joystick.devices.find((device) => device.id === id)?.vibration ?? { state: 'missing', detail: '' };
+    },
+    async setDeviceVibrationIntensity(id, value) {
+      const intensity = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+      vibrationSettings[id] = { ...vibrationSettings[id], vibrationIntensity: intensity };
+      deviceSettingsDirty = true;
+      emitStatus();
+      return status().joystick.devices.find((device) => device.id === id)?.vibration ?? { state: 'missing', detail: '' };
+    },
+    async testVibration(id) {
+      const current = status().joystick.devices.find((device) => device.id === id)?.vibration;
+      return current ? { ...current, state: 'ready' } : { state: 'missing', detail: '' };
     },
     async installUpdate() {
       if (!update || update.state !== 'available') return;

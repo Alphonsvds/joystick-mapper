@@ -565,6 +565,10 @@ export const SKINS = Object.freeze({
     id: 'orion2f16ex',
     name: 'WINWING Orion 2 F-16EX',
     support: 'beta',
+    // The Orion 2 base's grip has vibration motors driven through DirectInput force
+    // feedback. The throttle is intentionally not included:
+    // its handles are a separate device and have not been verified with this backend.
+    vibration: true,
     names: {
       btn1: 'Top Lever Forward',
       btn2: 'Top Lever Rest',
@@ -626,6 +630,8 @@ export const SKINS = Object.freeze({
     id: 'orion2throttle',
     name: 'WINWING Orion 2 Throttle',
     support: 'beta',
+    // The F-15EX handles expose their vibration motors through WinWing vendor HID reports.
+    vibration: true,
     names: {
       btn1: 'Right Throttle Off',
       btn2: 'Left Throttle Off',
@@ -716,6 +722,8 @@ export const SKINS = Object.freeze({
     id: 'ursaminorcombatstick',
     name: 'URSA MINOR Combat Stick',
     support: 'beta',
+    // The grip has one motor driven through the WinWing vendor HID report path.
+    vibration: true,
     names: {
       ...numbered(1, 14, (n) => `Base Button ${n}`),
       btn20: 'Red Button',
@@ -778,6 +786,8 @@ export const SKINS = Object.freeze({
     id: 'ursaminorcombatthrottle',
     name: 'URSA MINOR Combat Metal.EX',
     support: 'beta',
+    // The throttle uses the same two-channel WinWing vendor HID path as the Orion 2 throttle.
+    vibration: true,
     names: {
       ...numbered(1, 8, (n) => `B${n} Button`),
       ...positions(9, 'Mode', 'M1', 'M2', 'M3'),
@@ -1400,8 +1410,10 @@ const VELOCITYONE_RUDDER = {
 // The Rudder is one: the app didn't detect it, so its owner had no device info to copy.
 export const NAMED_SKINS = Object.freeze([{ vendorId: 0x10f5, name: /velocityone rudder/i, skin: VELOCITYONE_RUDDER }]);
 
-export const deviceKey = (vendorId, productId) =>
-  `${vendorId.toString(16).padStart(4, '0')}:${productId.toString(16).padStart(4, '0')}`;
+export const deviceKey = (vendorId, productId) => {
+  if (!Number.isFinite(vendorId) || !Number.isFinite(productId)) return '';
+  return `${vendorId.toString(16).padStart(4, '0')}:${productId.toString(16).padStart(4, '0')}`;
+};
 
 const skinFor = (vendorId, productId, name) =>
   SKINS[deviceKey(vendorId, productId)] ?? NAMED_SKINS.find((n) => n.vendorId === vendorId && n.name.test(name ?? ''))?.skin ?? null;

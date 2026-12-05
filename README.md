@@ -441,7 +441,8 @@ the browser preview, add `?update=9.9.9`. `JOYMAP_UPDATE_FEED=<url>` points the 
 app's updater at a served `dist/` folder instead of GitHub.
 
 **See the vibration setting without a SideWinder.** `JOYMAP_VIBRATE=046d:c215` (a stick's
-USB IDs) treats that stick as one that can vibrate.
+USB IDs) treats that stick as one that can vibrate. Verified hardware includes the
+Microsoft SideWinder Force Feedback 2 and the WINCTRL/WINWING Orion 2 joystick base.
 
 Linux: `npm install` and `npm start` work the same; click **Allow access** once.
 macOS: only the Extreme 3D Pro is read, and there's no virtual Xbox controller.

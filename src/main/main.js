@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ForceFeedback } from './forcefeedback.js';
+import { WinwingVibration, WINWING_VIBRATION_IDS } from './winwingvibration.js';
 import { HIDHIDE_DOWNLOAD_URL, HidHide, instancePath, planHiding } from './hidhide.js';
 import { JoystickManager } from './joystick.js';
 import { grantAccess } from './linux-access.js';
@@ -70,8 +71,11 @@ let working = getProfile(library, library.active).bindings; // unsaved edits to 
 //   { hide: bool, hidden: [the devices this app has hidden], hideInstalledAt: when it installed HidHide }
 // and { vibration: bool }, for playing the game's rumble on a force feedback stick.
 let deviceSettings = { selected: null, roles: {}, devices: {}, hide: false, hidden: [], hideInstalledAt: 0, vibration: false };
+let deviceSettingsDirty = false;
 const shaker = new ForceFeedback();
-let shakerTried = false; // it failed to start: not tried again until something changes
+const winwings = new Map();
+const vibrationTried = new Set();
+const vibrationTestTimers = new Map();
 const hider = new HidHide();
 // What the settings menu says about hiding:
 // off | missing | installing | restart | busy | error | ready | hidden (see hidhide.js).
@@ -106,17 +110,22 @@ const settingsFor = (id) => deviceSettings.devices[id] ?? {};
 function status() {
   const profile = activeProfile();
   const id = joystick.model?.id;
+  const devices = joystick.status.devices.map((entry) => {
+    const device = joystick.devices.find((d) => d.id === entry.id);
+    if (!device || !canVibrate(device.vendorId, device.productId)) return entry;
+    const backend = vibrationBackend(device);
+    return { ...entry, vibration: { on: vibrationEnabled(device), intensity: vibrationIntensity(device), ...backend.status } };
+  });
   return {
-    joystick: { ...joystick.status, settings: id ? settingsFor(id) : {} },
+    joystick: { ...joystick.status, devices, settings: id ? settingsFor(id) : {} },
     pad: pad.status,
     profile: { id: profile.id, name: profile.name, locked: profile.locked },
     emulation: emulating(),
     dirty: dirty(),
+    deviceDirty: deviceSettingsDirty,
     update: update && { version: update.version, inApp: update.inApp, state: update.state, progress: update.progress },
     // Windows only: elsewhere there is no HidHide, and no setting.
     hide: process.platform === 'win32' ? { on: deviceSettings.hide, state: hideState } : null,
-    // Only with a stick that can vibrate plugged in: without one there is no setting.
-    vibration: vibrationDevice() ? { on: deviceSettings.vibration, ...shaker.status } : null,
   };
 }
 
@@ -258,9 +267,33 @@ function syncPad() {
 // The plugged-in stick whose motors can play the game's rumble, if there is one (Windows).
 // JOYMAP_VIBRATE=<vendor:product> (e.g. 046d:c215) treats that stick as one, to try the
 // setting on another force feedback stick, or to see it without one.
-function vibrationDevice() {
-  if (shaker.status.state === 'unsupported') return null;
-  return joystick.devices.find((d) => canVibrate(d.vendorId, d.productId) || d.key === process.env.JOYMAP_VIBRATE) ?? null;
+function vibrationDevices() {
+  if (process.platform !== 'win32') return [];
+  return joystick.devices.filter((d) => canVibrate(d.vendorId, d.productId) || d.key === process.env.JOYMAP_VIBRATE);
+}
+
+function vibrationEnabled(device) {
+  return settingsFor(device.id).vibration ?? deviceSettings.vibration;
+}
+
+function vibrationIntensity(device) {
+  const value = Number(settingsFor(device.id).vibrationIntensity);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : 100;
+}
+
+function scaledRumble(device, large, small) {
+  const scale = vibrationIntensity(device) / 100;
+  return { large: Math.round((Number(large) || 0) * scale), small: Math.round((Number(small) || 0) * scale) };
+}
+
+function vibrationBackend(device) {
+  if (!device || !WINWING_VIBRATION_IDS.has(device.key)) return shaker;
+  if (!winwings.has(device.id)) {
+    const backend = new WinwingVibration(device.key);
+    backend.on('status', sendStatus);
+    winwings.set(device.id, backend);
+  }
+  return winwings.get(device.id);
 }
 
 // Takes the stick for vibration while there is rumble to play (the setting is on and the
@@ -268,30 +301,92 @@ function vibrationDevice() {
 // and a paused profile leave the stick alone. A start that failed isn't tried again until
 // the setting, the stick or the controller changes.
 function syncVibration() {
-  const device = vibrationDevice();
-  const on = deviceSettings.vibration && device !== null;
-  pad.listenRumble(on);
-  const wanted = on && emulating() && pad.status.state === 'connected' && windowAlive();
-  if (!wanted) {
-    shakerTried = false;
-    if (shaker.status.state !== 'off') shaker.close();
-    return;
+  const devices = vibrationDevices();
+  const activeIds = new Set(devices.map((device) => device.id));
+  for (const [id, backend] of winwings) {
+    if (activeIds.has(id)) continue;
+    backend.close();
+    winwings.delete(id);
+    vibrationTried.delete(id);
   }
-  if (shaker.open || shakerTried) return;
-  shakerTried = true;
-  if (shaker.start({ vendorId: device.vendorId, productId: device.productId, hwnd: win.getNativeWindowHandle() })) {
-    shaker.set(pad.rumble?.large ?? 0, pad.rumble?.small ?? 0);
+  const wanted = emulating() && pad.status.state === 'connected' && windowAlive();
+  pad.listenRumble(wanted && devices.some(vibrationEnabled));
+  for (const device of devices) {
+    const backend = vibrationBackend(device);
+    const on = wanted && vibrationEnabled(device);
+    if (!on) {
+      vibrationTried.delete(device.id);
+      if (backend.status.state !== 'off') backend.close();
+      continue;
+    }
+    if (backend.open || vibrationTried.has(device.id)) continue;
+    vibrationTried.add(device.id);
+    const started = backend instanceof WinwingVibration
+      ? backend.start(joystick.outputHandle(device.vendorId, device.productId))
+      : shaker.start({ vendorId: device.vendorId, productId: device.productId, hwnd: win.getNativeWindowHandle() });
+    if (started) {
+      const rumble = scaledRumble(device, pad.rumble?.large, pad.rumble?.small);
+      backend.set(rumble.large, rumble.small);
+    }
   }
+  if (!devices.some((device) => !WINWING_VIBRATION_IDS.has(device.key)) && shaker.status.state !== 'off') shaker.close();
 }
 
-// The setting itself. Resolves to how the stick took it: off | ready | missing | error.
-function setVibration(on) {
-  deviceSettings = { ...deviceSettings, vibration: on === true };
+// Keeps the old global setting as a compatibility default, while new changes are per device.
+function setDeviceVibration(id, on) {
+  if (!joystick.devices.some((device) => device.id === id && canVibrate(device.vendorId, device.productId))) {
+    return { state: 'missing', detail: '' };
+  }
+  deviceSettings = { ...deviceSettings, devices: { ...deviceSettings.devices, [id]: { ...settingsFor(id), vibration: on === true } } };
+  deviceSettingsDirty = true;
   writeJsonAtomic(devicesFile(), deviceSettings);
-  shakerTried = false;
   syncVibration();
   sendStatus();
-  return { ...shaker.status };
+  return status().joystick.devices.find((device) => device.id === id)?.vibration ?? { state: 'missing', detail: '' };
+}
+
+function setDeviceVibrationIntensity(id, value) {
+  const device = joystick.devices.find((candidate) => candidate.id === id && canVibrate(candidate.vendorId, candidate.productId));
+  if (!device) return { state: 'missing', detail: '' };
+  const intensity = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+  deviceSettings = {
+    ...deviceSettings,
+    devices: { ...deviceSettings.devices, [id]: { ...settingsFor(id), vibrationIntensity: intensity } },
+  };
+  deviceSettingsDirty = true;
+  writeJsonAtomic(devicesFile(), deviceSettings);
+  sendStatus();
+  const rumble = scaledRumble(device, pad.rumble?.large, pad.rumble?.small);
+  vibrationBackend(device).set(rumble.large, rumble.small);
+  return status().joystick.devices.find((entry) => entry.id === id)?.vibration ?? { state: 'missing', detail: '' };
+}
+
+// Gives the detected force-feedback stick a short pulse without needing a game. If
+// gameplay rumble is already active, restore it when the test finishes.
+function testVibration(id) {
+  const device = vibrationDevices().find((d) => d.id === id);
+  if (!device) return { state: 'missing', detail: '' };
+  const backend = vibrationBackend(device);
+  if (!windowAlive()) return { state: 'error', detail: 'The app window is not ready' };
+  if (!backend.open) {
+    const started = backend instanceof WinwingVibration
+      ? backend.start(joystick.outputHandle(device.vendorId, device.productId))
+      : shaker.start({ vendorId: device.vendorId, productId: device.productId, hwnd: win.getNativeWindowHandle() });
+    if (!started) return { ...backend.status };
+  }
+  clearTimeout(vibrationTestTimers.get(device.id));
+  const test = scaledRumble(device, 210, 150);
+  backend.set(test.large, test.small);
+  vibrationTestTimers.set(device.id, setTimeout(() => {
+    vibrationTestTimers.delete(device.id);
+    if (vibrationEnabled(device) && emulating() && pad.status.state === 'connected') {
+      const rumble = scaledRumble(device, pad.rumble?.large, pad.rumble?.small);
+      backend.set(rumble.large, rumble.small);
+    } else {
+      backend.close();
+    }
+  }, 800));
+  return { ...backend.status };
 }
 
 // ─── Hiding the joysticks from games ─────────────────────────────────────────
@@ -422,10 +517,12 @@ async function settleUnsaved() {
 }
 
 function saveWorking() {
-  if (locked()) return;
-  library = setBindings(library, library.active, working);
-  working = activeProfile().bindings;
-  persistLibrary();
+  if (!locked()) {
+    library = setBindings(library, library.active, working);
+    working = activeProfile().bindings;
+    persistLibrary();
+  }
+  deviceSettingsDirty = false;
   sendStatus();
 }
 
@@ -453,6 +550,8 @@ function loadDeviceSettings() {
           );
         }
       }
+      if (typeof value.vibration === 'boolean') clean.vibration = value.vibration;
+      if (Number.isFinite(value.vibrationIntensity)) clean.vibrationIntensity = Math.max(0, Math.min(100, Math.round(value.vibrationIntensity)));
       settings.devices[key] = clean;
     }
   }
@@ -740,7 +839,9 @@ function registerIpc() {
 
   ipcMain.handle('joymap:set-hide', (_event, on) => setHide(on === true));
 
-  ipcMain.handle('joymap:set-vibration', (_event, on) => setVibration(on === true));
+  ipcMain.handle('joymap:set-device-vibration', (_event, id, on) => setDeviceVibration(id, on === true));
+  ipcMain.handle('joymap:set-device-vibration-intensity', (_event, id, value) => setDeviceVibrationIntensity(id, value));
+  ipcMain.handle('joymap:test-vibration', (_event, id) => testVibration(id));
 }
 
 const webPreferences = () => ({
@@ -864,7 +965,13 @@ if (!app.requestSingleInstanceLock()) {
       syncHiding();
     });
     // What the game sets the controller's motors to, played on the stick.
-    pad.on('rumble', ({ large, small }) => shaker.set(large, small));
+    pad.on('rumble', ({ large, small }) => {
+      for (const device of vibrationDevices()) {
+        if (!vibrationEnabled(device)) continue;
+        const rumble = scaledRumble(device, large, small);
+        vibrationBackend(device).set(rumble.large, rumble.small);
+      }
+    });
     shaker.on('status', sendStatus);
     // The virtual pad is an Xbox controller too; the joystick side must never read it.
     joystick.padSlot = () => pad.slot;
